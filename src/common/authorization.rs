@@ -72,6 +72,20 @@ impl Authorization<Bearer> {
     }
 }
 
+impl Authorization<FlyV1> {
+    /// Try to create a fly.io `FlyV1` authorization header.
+    pub fn flyv1(token: &str) -> Result<Self, InvalidFlyV1Token> {
+        HeaderValueString::from_string(format!("FlyV1 {}", token))
+            .map(|val| Authorization(FlyV1(val)))
+            .ok_or_else(|| InvalidFlyV1Token { _inner: () })
+    }
+
+    /// View the token part as a `&str`.
+    pub fn token(&self) -> &str {
+        self.0.token()
+    }
+}
+
 impl<C: Credentials> ::Header for Authorization<C> {
     fn name() -> &'static ::HeaderName {
         &::http::header::AUTHORIZATION
@@ -210,10 +224,41 @@ impl Credentials for Bearer {
 
 error_type!(InvalidBearerToken);
 
+#[derive(Clone, PartialEq, Debug)]
+/// Token holder for fly.io FlyV1 Authentication
+pub struct FlyV1(HeaderValueString);
+
+impl FlyV1 {
+    /// View the token part as a `&str`.
+    pub fn token(&self) -> &str {
+        &self.0.as_str()["FlyV1 ".len()..]
+    }
+}
+
+impl Credentials for FlyV1 {
+    const SCHEME: &'static str = "FlyV1";
+
+    fn decode(value: &HeaderValue) -> Option<Self> {
+        debug_assert!(
+            value.as_bytes().starts_with(b"FlyV1 "),
+            "HeaderValue to decode should start with \"FlyV1 ..\", received = {:?}",
+            value,
+        );
+
+        HeaderValueString::from_val(value).ok().map(FlyV1)
+    }
+
+    fn encode(&self) -> HeaderValue {
+        (&self.0).into()
+    }
+}
+
+error_type!(InvalidFlyV1Token);
+
 #[cfg(test)]
 mod tests {
     use super::super::{test_decode, test_encode};
-    use super::{Authorization, Basic, Bearer};
+    use super::{Authorization, Basic, Bearer, FlyV1};
     use http::header::HeaderMap;
     use HeaderMapExt;
 
@@ -272,6 +317,21 @@ mod tests {
     fn bearer_decode() {
         let auth: Authorization<Bearer> = test_decode(&["Bearer fpKL54jvWmEGVoRdCNjG"]).unwrap();
         assert_eq!(auth.0.token().as_bytes(), b"fpKL54jvWmEGVoRdCNjG");
+    }
+
+    #[test]
+    fn flyv1_encode() {
+        let auth = Authorization::flyv1("fm2_lJPECBBBBAAAB+JpxBBsfAFnEp/nlE5H9zxKbxA+wrVodHRwczovL1FwaS4mbHkuaW8vdjGAAJLOAA15KR8Lk7lodHRwczovL2FwaS5mbHkuaW8vYWFhL3YxxDzjqvpZB6iO8+kHSNfd9BKfEFX2DQG/onEH1+Rx92hmReVMHymioPDARnyvbE0fLsc7pe7K925XHA+UBMLETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQgkNWHtoe7Hqz2oV35skcqG8hJNX36cSMWli6JY5kw/JE=,fm2_lJPETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQQrszgReJDDMkye9+2qeUrv8O5aHR0cHM6Ly9hcGkuZmx5LmlvL2FhYS92MZgEks5o9BfszwAAAAEk7DYKF84ADQx/CpHOAA0MfwzEED4PLPYksxCNPBmR1nHwlnrEICiULqG9fBKBS1BHGLkazJSKKVplBMZzaG5ad1r4VCX0").unwrap();
+
+        let headers = test_encode(auth);
+
+        assert_eq!(headers["authorization"], "FlyV1 fm2_lJPECBBBBAAAB+JpxBBsfAFnEp/nlE5H9zxKbxA+wrVodHRwczovL1FwaS4mbHkuaW8vdjGAAJLOAA15KR8Lk7lodHRwczovL2FwaS5mbHkuaW8vYWFhL3YxxDzjqvpZB6iO8+kHSNfd9BKfEFX2DQG/onEH1+Rx92hmReVMHymioPDARnyvbE0fLsc7pe7K925XHA+UBMLETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQgkNWHtoe7Hqz2oV35skcqG8hJNX36cSMWli6JY5kw/JE=,fm2_lJPETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQQrszgReJDDMkye9+2qeUrv8O5aHR0cHM6Ly9hcGkuZmx5LmlvL2FhYS92MZgEks5o9BfszwAAAAEk7DYKF84ADQx/CpHOAA0MfwzEED4PLPYksxCNPBmR1nHwlnrEICiULqG9fBKBS1BHGLkazJSKKVplBMZzaG5ad1r4VCX0",);
+    }
+
+    #[test]
+    fn flyv1_decode() {
+        let auth: Authorization<FlyV1> = test_decode(&["FlyV1 fm2_lJPECBBBBAAAB+JpxBBsfAFnEp/nlE5H9zxKbxA+wrVodHRwczovL1FwaS4mbHkuaW8vdjGAAJLOAA15KR8Lk7lodHRwczovL2FwaS5mbHkuaW8vYWFhL3YxxDzjqvpZB6iO8+kHSNfd9BKfEFX2DQG/onEH1+Rx92hmReVMHymioPDARnyvbE0fLsc7pe7K925XHA+UBMLETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQgkNWHtoe7Hqz2oV35skcqG8hJNX36cSMWli6JY5kw/JE=,fm2_lJPETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQQrszgReJDDMkye9+2qeUrv8O5aHR0cHM6Ly9hcGkuZmx5LmlvL2FhYS92MZgEks5o9BfszwAAAAEk7DYKF84ADQx/CpHOAA0MfwzEED4PLPYksxCNPBmR1nHwlnrEICiULqG9fBKBS1BHGLkazJSKKVplBMZzaG5ad1r4VCX0"]).unwrap();
+        assert_eq!(auth.0.token().as_bytes(), b"fm2_lJPECBBBBAAAB+JpxBBsfAFnEp/nlE5H9zxKbxA+wrVodHRwczovL1FwaS4mbHkuaW8vdjGAAJLOAA15KR8Lk7lodHRwczovL2FwaS5mbHkuaW8vYWFhL3YxxDzjqvpZB6iO8+kHSNfd9BKfEFX2DQG/onEH1+Rx92hmReVMHymioPDARnyvbE0fLsc7pe7K925XHA+UBMLETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQgkNWHtoe7Hqz2oV35skcqG8hJNX36cSMWli6JY5kw/JE=,fm2_lJPETj4HEZSg1HPS7KLmBAxDaXcPtUD8XPB32plDM5cbP4DfH+5abeKGuGyRDytfyJxlWWYW86AM9sV1hLmKNZmKEpG9Z2fjEUZLBr172daQlMQQrszgReJDDMkye9+2qeUrv8O5aHR0cHM6Ly9hcGkuZmx5LmlvL2FhYS92MZgEks5o9BfszwAAAAEk7DYKF84ADQx/CpHOAA0MfwzEED4PLPYksxCNPBmR1nHwlnrEICiULqG9fBKBS1BHGLkazJSKKVplBMZzaG5ad1r4VCX0");
     }
 }
 
